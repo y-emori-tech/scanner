@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>バーコードスキャナー</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --accent:#2563eb;--accent-bg:#eff6ff;--accent-border:#bfdbfe;
+    --success:#16a34a;--success-bg:#f0fdf4;--success-border:#bbf7d0;
+    --danger:#dc2626;--danger-bg:#fef2f2;--danger-border:#fecaca;
+    --warning:#d97706;--warning-bg:#fffbeb;--warning-border:#fde68a;
+    --surface:#ffffff;--surface-1:#f8fafc;--surface-2:#f1f5f9;
+    --text:#0f172a;--text-2:#475569;--text-3:#94a3b8;
+    --border:#e2e8f0;--border-2:#cbd5e1;
+    --radius:10px;--shadow:0 1px 3px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06);
+  }
+  html,body{height:100%;background:var(--surface-1);font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Yu Gothic UI',sans-serif;color:var(--text);font-size:16px}
+  .app{max-width:520px;margin:0 auto;padding:0 0 80px;min-height:100%}
+
+  .header{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 16px;position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px}
+  .header-icon{width:32px;height:32px;background:var(--accent);border-radius:8px;display:flex;align-items:center;justify-content:center}
+  .header-icon svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .header h1{font-size:17px;font-weight:600;color:var(--text)}
+  .header .badge{margin-left:auto;font-size:11px;padding:3px 9px;border-radius:99px;background:var(--accent-bg);color:var(--accent);font-weight:500}
+
+  .section{margin:12px 12px 0;background:var(--surface);border-radius:14px;border:1px solid var(--border);overflow:hidden;box-shadow:var(--shadow)}
+  .section-head{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--text-2)}
+  .section-head svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+  .section-body{padding:14px}
+
+  .cam-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#0f172a;overflow:hidden;display:flex;align-items:center;justify-content:center}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .cam-ph{text-align:center;padding:2rem;color:#64748b}
+  .cam-ph svg{width:48px;height:48px;stroke:#334155;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;display:block;margin:0 auto 10px}
+  .cam-ph p{font-size:13px}
+  .scan-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+  .scan-box{width:200px;height:200px;position:relative}
+  .scan-box::before{content:'';position:absolute;left:8%;width:84%;height:2px;background:linear-gradient(90deg,transparent,#34d399,transparent);animation:scanline 2s ease-in-out infinite}
+  @keyframes scanline{0%,100%{top:5%}50%{top:90%}}
+  .corner{position:absolute;width:22px;height:22px;border-color:#34d399;border-style:solid}
+  .tl{top:0;left:0;border-width:3px 0 0 3px;border-radius:4px 0 0 0}
+  .tr{top:0;right:0;border-width:3px 3px 0 0;border-radius:0 4px 0 0}
+  .bl{bottom:0;left:0;border-width:0 0 3px 3px;border-radius:0 0 0 4px}
+  .br{bottom:0;right:0;border-width:0 3px 3px 0;border-radius:0 0 4px 0}
+
+  .status-bar{margin:0 12px 0;padding:10px 14px;border-radius:0 0 14px 14px;border:1px solid var(--border);border-top:none;font-size:13px;display:flex;align-items:center;gap:8px;background:var(--surface);box-shadow:var(--shadow)}
+  .status-bar.idle{color:var(--text-3)}
+  .status-bar.scanning{color:var(--success);background:var(--success-bg);border-color:var(--success-border)}
+  .status-bar.found{color:var(--accent);background:var(--accent-bg);border-color:var(--accent-border)}
+  .status-bar.sending{color:var(--warning);background:var(--warning-bg);border-color:var(--warning-border)}
+  .status-bar.error{color:var(--danger);background:var(--danger-bg);border-color:var(--danger-border)}
+  .status-bar svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .cam-btns{display:flex;gap:8px;margin-top:12px}
+  .btn-primary{flex:1;padding:12px;border-radius:var(--radius);font-size:15px;font-weight:600;font-family:inherit;cursor:pointer;border:none;background:var(--accent);color:#fff;transition:opacity .15s;display:flex;align-items:center;justify-content:center;gap:6px}
+  .btn-primary svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .btn-primary:hover{opacity:.9}
+  .btn-primary:disabled{opacity:.45;cursor:not-allowed}
+  .btn-stop{padding:12px 20px;border-radius:var(--radius);font-size:15px;font-weight:600;font-family:inherit;cursor:pointer;border:1.5px solid var(--border-2);background:var(--surface-1);color:var(--text-2);transition:background .15s}
+  .btn-stop:hover{background:var(--surface-2)}
+  .btn-stop:disabled{opacity:.45;cursor:not-allowed}
+
+  .setting-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)}
+  .setting-row:last-child{border:none;padding-bottom:0}
+  .setting-label{font-size:14px;color:var(--text)}
+  .setting-sub{font-size:11px;color:var(--text-3);margin-top:2px}
+  select{border:1.5px solid var(--border-2);border-radius:8px;padding:6px 10px;font-size:13px;font-family:inherit;background:var(--surface-1);color:var(--text);outline:none;cursor:pointer}
+
+  .manual-input{flex:1;border:1.5px solid var(--border-2);border-radius:var(--radius);padding:10px 12px;font-size:14px;font-family:inherit;color:var(--text);background:var(--surface-1);outline:none}
+  .manual-input:focus{border-color:var(--accent)}
+  .btn-add{padding:10px 16px;border-radius:var(--radius);font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;border:none;background:var(--accent);color:#fff}
+
+  /* 読み取り結果プレビュー */
+  .preview-card{background:var(--accent-bg);border:1px solid var(--accent-border);border-radius:var(--radius);padding:12px 14px;margin-top:10px}
+  .preview-card .preview-title{font-size:11px;color:var(--accent);font-weight:600;margin-bottom:8px;letter-spacing:.05em}
+  .preview-row{display:flex;gap:8px;padding:4px 0;border-bottom:1px solid var(--accent-border);font-size:13px}
+  .preview-row:last-child{border:none;padding-bottom:0}
+  .preview-key{color:var(--text-3);min-width:110px;flex-shrink:0;font-size:12px}
+  .preview-val{color:var(--text);font-weight:500;word-break:break-all}
+
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 12px 0}
+  .stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
+  .stat .n{font-size:22px;font-weight:700;color:var(--text)}
+  .stat .l{font-size:11px;color:var(--text-3);margin-top:2px}
+  .stat.ok .n{color:var(--success)}
+  .stat.ng .n{color:var(--danger)}
+
+  .table-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:left;padding:7px 8px;color:var(--text-3);font-weight:500;border-bottom:1px solid var(--border);white-space:nowrap}
+  td{padding:7px 8px;border-bottom:1px solid var(--border);color:var(--text);white-space:nowrap;max-width:120px;overflow:hidden;text-overflow:ellipsis}
+  tr:last-child td{border:none}
+  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;font-weight:500}
+  .tag.in{background:var(--success-bg);color:var(--success)}
+  .tag.out{background:var(--danger-bg);color:var(--danger)}
+  .tag.check{background:var(--warning-bg);color:var(--warning)}
+  .gas-dot{display:inline-block;width:8px;height:8px;border-radius:50%}
+  .gas-dot.ok{background:var(--success)}
+  .gas-dot.ng{background:var(--danger)}
+  .gas-dot.pending{background:var(--text-3)}
+  .empty-state{text-align:center;padding:2rem;color:var(--text-3);font-size:13px}
+
+  .hist-header{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+  .hist-header-left{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--text-2)}
+  .hist-header-left svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}
+  .hist-actions{display:flex;gap:6px}
+  .btn-xs{padding:5px 10px;border-radius:8px;font-size:12px;font-weight:500;font-family:inherit;cursor:pointer;border:1.5px solid var(--border-2);background:var(--surface-1);color:var(--text-2);display:flex;align-items:center;gap:4px}
+  .btn-xs.danger{color:var(--danger);border-color:#fecaca}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <div class="header-icon">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="4" height="18"/><rect x="9" y="3" width="2" height="18"/><rect x="13" y="3" width="4" height="18"/><rect x="19" y="3" width="2" height="18"/></svg>
+    </div>
+    <h1>PC棚卸しスキャナー</h1>
+    <span class="badge">GAS連携</span>
+  </div>
+
+  <!-- Camera -->
+  <div class="section" style="margin-top:12px">
+
+    <!-- STEP1: 起動前 -->
+    <div id="step-start" style="padding:24px 16px;text-align:center">
+      <div style="width:64px;height:64px;background:var(--accent-bg);border-radius:16px;display:flex;align-items:center;justify-content:center;margin:0 auto 14px">
+        <svg viewBox="0 0 24 24" style="width:32px;height:32px;stroke:var(--accent);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      </div>
+      <div style="font-size:16px;font-weight:600;color:var(--text);margin-bottom:6px">QRコードをスキャン</div>
+      <div style="font-size:13px;color:var(--text-3);line-height:1.6;margin-bottom:20px">下のボタンを押してカメラを起動し、<br>PCに貼ってあるQRコードを画面に映してください。</div>
+      <button class="btn-primary" id="btn-start" onclick="startCamera()" style="max-width:240px;margin:0 auto">
+        <svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        カメラを起動する
+      </button>
+    </div>
+
+    <!-- STEP2: スキャン中 -->
+    <div id="step-scan" style="display:none">
+      <div style="background:#0f172a;padding:8px 14px;display:flex;align-items:center;justify-content:space-between">
+        <span style="font-size:12px;color:#94a3b8">QRコードを枠に合わせてください</span>
+        <button onclick="stopCamera()" style="font-size:12px;color:#94a3b8;background:none;border:1px solid #334155;border-radius:6px;padding:4px 10px;cursor:pointer">カメラ停止</button>
+      </div>
+      <div class="cam-wrap" id="cam-wrap">
+        <video id="video" autoplay muted playsinline style="display:block"></video>
+        <div class="scan-overlay" id="scan-overlay">
+          <div class="scan-box">
+            <div class="corner tl"></div><div class="corner tr"></div>
+            <div class="corner bl"></div><div class="corner br"></div>
+          </div>
+        </div>
+      </div>
+      <div style="padding:10px 14px;background:#0f172a;text-align:center">
+        <span style="font-size:12px;color:#4ade80">● 読み取り中…</span>
+      </div>
+    </div>
+
+    <!-- STEP3: 読み取り完了 -->
+    <div id="step-done" style="display:none;padding:20px 16px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+        <div style="width:36px;height:36px;background:var(--success-bg);border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+          <svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:var(--success);fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round"><polyline points="20 6 9 17 4 12"/></svg>
+        </div>
+        <div>
+          <div style="font-size:15px;font-weight:600;color:var(--success)">読み取り完了！</div>
+          <div id="done-sub" style="font-size:12px;color:var(--text-3);margin-top:2px">スプレッドシートに送信しました</div>
+        </div>
+      </div>
+      <!-- 読み取り結果プレビュー -->
+      <div id="preview-card" class="preview-card" style="margin-bottom:14px">
+        <div class="preview-title">読み取り内容</div>
+        <div id="preview-body"></div>
+      </div>
+      <button class="btn-primary" id="btn-next" onclick="resumeScan()" style="background:#16a34a">
+        <svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+        次のQRコードを読む
+      </button>
+      <button onclick="stopCamera()" style="width:100%;margin-top:8px;padding:10px;border-radius:var(--radius);font-size:14px;font-weight:500;font-family:inherit;cursor:pointer;border:1.5px solid var(--border-2);background:var(--surface-1);color:var(--text-2)">スキャンを終了する</button>
+    </div>
+
+    <canvas id="canvas" style="display:none"></canvas>
+  </div>
+
+  <div class="status-bar idle" id="status-bar" style="display:none">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <span id="status-text">カメラを起動してQRコードをスキャンしてください</span>
+  </div>
+
+  <!-- Settings -->
+  <div class="section">
+    <div class="section-head">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+      設定
+    </div>
+    <div class="section-body" style="padding:0 14px">
+      <div class="setting-row">
+        <div><div class="setting-label">アクション種別</div><div class="setting-sub">スキャンデータに付与する</div></div>
+        <select id="action-sel"><option value="入庫">入庫</option><option value="出庫">出庫</option><option value="棚卸し" selected>棚卸し</option></select>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-label">手動入力</div><div class="setting-sub">カメラ不使用時</div></div>
+      </div>
+      <div style="display:flex;gap:8px;padding-bottom:14px">
+        <input class="manual-input" id="manual-in" type="text" placeholder="管理番号など" onkeydown="if(event.key==='Enter')addManual()">
+        <button class="btn-add" onclick="addManual()">追加</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="n" id="cnt-total">0</div><div class="l">総スキャン</div></div>
+    <div class="stat ok"><div class="n" id="cnt-ok">0</div><div class="l">送信成功</div></div>
+    <div class="stat ng"><div class="n" id="cnt-fail">0</div><div class="l">送信失敗</div></div>
+  </div>
+
+  <!-- History -->
+  <div class="section">
+    <div class="hist-header">
+      <div class="hist-header-left">
+        <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        スキャン履歴
+      </div>
+      <div class="hist-actions">
+        <button class="btn-xs" onclick="downloadCSV()">CSV出力</button>
+        <button class="btn-xs danger" onclick="clearAll()">クリア</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>時刻</th><th>管理番号</th><th>種類</th><th>シリアル番号</th><th>種別</th><th>GAS</th></tr></thead>
+        <tbody id="tbody"><tr><td colspan="6"><div class="empty-state">スキャン待ち</div></td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.19.1/umd/index.min.js"></script>
+<script>
+// ============================================================
+// ★ ここにGAS URLを貼り付けてください（配布前に1回だけ設定）
+// ============================================================
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbzTTr1BubsJMO-tSViBK5Xbr1kW0mE8QwX5uJ_vXxRA-cdrfUOhnEPOMiIcRmcz0oF-/exec';
+// ============================================================
+
+let stream=null, scanning=false, paused=false;
+let records=[], cntOk=0, cntFail=0;
+
+function pad(v){return String(v).padStart(2,'0')}
+function fmtTime(d){return`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`}
+function fmtFull(d){return`${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`}
+
+// QRテキストをパース（"キー：値" 形式の複数行）
+function parseQR(text) {
+  const result = {};
+  const lines = text.split(/\r?\n/);
+  lines.forEach(line => {
+    // 全角・半角コロン両対応
+    const idx = line.search(/[：:]/);
+    if (idx !== -1) {
+      const key = line.substring(0, idx).trim();
+      const val = line.substring(idx + 1).trim();
+      if (key) result[key] = val;
+    }
+  });
+  result._raw = text;
+  return result;
+}
+
+// ステータスバー更新
+function setStatus(type, text) {
+  const bar = document.getElementById('status-bar');
+  bar.className = 'status-bar ' + type;
+  const icons = {
+    idle: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+    scanning: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+    found: '<polyline points="20 6 9 17 4 12"/>',
+    sending: '<line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/>',
+    error: '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>'
+  };
+  const spinAttr = type==='sending' ? ' style="animation:spin 1s linear infinite"' : '';
+  bar.innerHTML = `<svg viewBox="0 0 24 24"${spinAttr} style="width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0">${icons[type]||icons.idle}</svg><span>${text}</span>`;
+}
+
+// GAS送信
+async function sendToGAS(payload) {
+  const url = GAS_URL.trim();
+  if (!url || url.includes('ここにURLを貼る')) return null;
+  try {
+    // URLパラメータとしてGETリクエスト送信（no-cors問題を回避）
+    const params = new URLSearchParams({ data: JSON.stringify(payload) });
+    await fetch(url + '?' + params.toString(), {
+      method: 'GET',
+      mode: 'no-cors',
+    });
+    return true;
+  } catch(e) { return false; }
+}
+
+// プレビューカード表示
+function showPreview(parsed) {
+  const card = document.getElementById('preview-card');
+  const body = document.getElementById('preview-body');
+  const keys = ['管理番号','種類','製品名(製品型番)','シリアル番号','確認日'];
+  const rows = keys.map(k => {
+    const v = parsed[k] || '—';
+    return `<div class="preview-row"><span class="preview-key">${k}</span><span class="preview-val">${v}</span></div>`;
+  }).join('');
+  body.innerHTML = rows;
+  card.style.display = 'block';
+}
+
+function hidePreview() {
+  document.getElementById('preview-card').style.display = 'none';
+}
+
+// レコード追加
+async function addRecord(rawCode, type) {
+  paused = true;
+
+  const parsed = parseQR(rawCode);
+  showPreview(parsed);
+  showStep('step-done');
+
+  const action = document.getElementById('action-sel').value;
+  const rec = {
+    ts: fmtFull(new Date()),
+    tsFmt: fmtTime(new Date()),
+    action, type,
+    raw: rawCode,
+    kanri:   parsed['管理番号'] || '',
+    shurui:  parsed['種類'] || '',
+    seihin:  parsed['製品名(製品型番)'] || '',
+    serial:  parsed['シリアル番号'] || '',
+    kakunin: parsed['確認日'] || '',
+    gasOk: null
+  };
+  records.unshift(rec);
+  document.getElementById('cnt-total').textContent = records.length;
+  renderTable();
+
+  setStatus('sending', 'スプレッドシートに送信中…');
+  const ok = await sendToGAS(rec);
+  rec.gasOk = ok;
+
+  const sub = document.getElementById('done-sub');
+  if (ok === null) {
+    if (sub) sub.textContent = 'GAS URLが設定されていません';
+  } else if (ok) {
+    cntOk++;
+    if (sub) sub.textContent = 'スプレッドシートに送信しました ✓';
+  } else {
+    cntFail++;
+    if (sub) sub.textContent = '送信失敗 — GAS URLを確認してください';
+  }
+  document.getElementById('cnt-ok').textContent = cntOk;
+  document.getElementById('cnt-fail').textContent = cntFail;
+  renderTable();
+  try { navigator.vibrate && navigator.vibrate([80]); } catch(e) {}
+}
+
+function resumeScan() {
+  paused = false;
+  showStep('step-scan');
+}
+
+function addManual() {
+  const v = document.getElementById('manual-in').value.trim();
+  if (!v) return;
+  addRecord(v, 'MANUAL');
+  document.getElementById('manual-in').value = '';
+}
+
+function renderTable() {
+  const tb = document.getElementById('tbody');
+  if (!records.length) {
+    tb.innerHTML = '<tr><td colspan="6"><div class="empty-state">スキャン待ち</div></td></tr>';
+    return;
+  }
+  const actionClass = a => a==='入庫'?'in':a==='出庫'?'out':'check';
+  const gasDot = ok => ok===null ? '<span class="gas-dot pending"></span>' : ok ? '<span class="gas-dot ok"></span>' : '<span class="gas-dot ng"></span>';
+  tb.innerHTML = records.slice(0, 50).map(r => `<tr>
+    <td style="color:#94a3b8">${r.tsFmt}</td>
+    <td style="font-weight:500">${r.kanri || r.raw.slice(0,15)}</td>
+    <td>${r.shurui || '—'}</td>
+    <td style="font-family:monospace">${r.serial || '—'}</td>
+    <td><span class="tag ${actionClass(r.action)}">${r.action}</span></td>
+    <td>${gasDot(r.gasOk)}</td>
+  </tr>`).join('');
+}
+
+function clearAll() {
+  if (!records.length) return;
+  if (confirm('履歴をすべて削除しますか？')) {
+    records = []; cntOk = 0; cntFail = 0;
+    ['cnt-total','cnt-ok','cnt-fail'].forEach(id => document.getElementById(id).textContent = 0);
+    renderTable();
+  }
+}
+
+function downloadCSV() {
+  if (!records.length) { alert('データがありません'); return; }
+  const rows = [['日時','管理番号','種類','製品名(製品型番)','シリアル番号','確認日','アクション','入力方法','GAS送信結果']];
+  records.forEach(r => rows.push([
+    r.ts, r.kanri, r.shurui, r.seihin, r.serial, r.kakunin,
+    r.action, r.type, r.gasOk===null?'—':r.gasOk?'成功':'失敗'
+  ]));
+  const csv = rows.map(r => r.map(v => `"${String(v||'').replace(/"/g,'""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8'}));
+  a.download = `scan_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+
+function showStep(step) {
+  ['step-start','step-scan','step-done'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = id === step ? 'block' : 'none';
+  });
+}
+
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: {ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080} },
+      audio: false
+    });
+    const v = document.getElementById('video');
+    v.srcObject = stream;
+    showStep('step-scan');
+    startDecode(v);
+  } catch(e) {
+    alert('カメラにアクセスできません。\nブラウザの設定でカメラを許可してください。');
+  }
+}
+
+function stopCamera() {
+  scanning = false; paused = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  showStep('step-start');
+}
+
+function startDecode(video) {
+  if (typeof ZXing === 'undefined') { setStatus('error','ライブラリ読み込み失敗'); return; }
+  const hints = new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.QR_CODE]);
+  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+  const reader = new ZXing.BrowserMultiFormatReader(hints);
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  scanning = true;
+
+  function tick() {
+    if (!scanning) return;
+    if (!paused && video.readyState === video.HAVE_ENOUGH_DATA) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0);
+      try {
+        const lum = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+        const bmp = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(lum));
+        const res = reader.decodeBitmap(bmp);
+        if (res && !paused) {
+          addRecord(res.getText(), 'SCAN');
+        }
+      } catch(e) {}
+    }
+    requestAnimationFrame(tick);
+  }
+  tick();
+}
+</script>
+</body>
+</html>
